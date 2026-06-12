@@ -114,7 +114,27 @@ class TransactionApiTests {
     void unknownCategoryValueIsRejected() throws Exception {
         mockMvc.perform(post("/transactions").contentType(MediaType.APPLICATION_JSON)
                 .content(json("Bad category", "10.00", "NOT_A_CATEGORY", "2026-06-01")))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.message", containsString("category")))
+                .andExpect(jsonPath("$.message", containsString("NOT_A_CATEGORY")));
+    }
+
+    @Test
+    void malformedJsonBodyIsRejected() throws Exception {
+        mockMvc.perform(post("/transactions").contentType(MediaType.APPLICATION_JSON)
+                .content("{not valid json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.message").exists());
+    }
+
+    @Test
+    void unknownCategoryQueryParamIsRejected() throws Exception {
+        mockMvc.perform(get("/transactions").param("category", "BOGUS"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.message", containsString("BOGUS")));
     }
 
     // --- GET /transactions --------------------------------------------------
