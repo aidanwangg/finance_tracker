@@ -37,6 +37,16 @@ public class TransactionService {
                 : repository.findByCategory(category);
     }
 
+    /**
+     * Returns the transaction with the given id.
+     *
+     * @throws TransactionNotFoundException if no such transaction exists
+     */
+    public Transaction findById(Long id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new TransactionNotFoundException(id));
+    }
+
     public Transaction create(TransactionRequest request) {
         LocalDate date = request.date() == null ? LocalDate.now() : request.date();
         Transaction transaction = new Transaction(
@@ -44,6 +54,22 @@ public class TransactionService {
                 request.amount(),
                 request.category(),
                 date);
+        return repository.save(transaction);
+    }
+
+    /**
+     * Replaces the mutable fields of an existing transaction. As with
+     * {@link #create}, an omitted date defaults to today.
+     *
+     * @throws TransactionNotFoundException if no such transaction exists
+     */
+    public Transaction update(Long id, TransactionRequest request) {
+        Transaction transaction = findById(id);
+        LocalDate date = request.date() == null ? LocalDate.now() : request.date();
+        transaction.setDescription(request.description());
+        transaction.setAmount(request.amount());
+        transaction.setCategory(request.category());
+        transaction.setDate(date);
         return repository.save(transaction);
     }
 
