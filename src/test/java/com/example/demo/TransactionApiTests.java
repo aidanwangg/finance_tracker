@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -216,6 +217,67 @@ class TransactionApiTests {
                 .andExpect(jsonPath("$.totalIncome", is(0.0)))
                 .andExpect(jsonPath("$.totalExpenses", is(0)))
                 .andExpect(jsonPath("$.netBalance", is(0.0)));
+    }
+
+    // --- GET /transactions/{id} ---------------------------------------------
+
+    @Test
+    void getByIdReturnsTransaction() throws Exception {
+        Transaction saved = seed("Paycheck", "2000.00", Category.INCOME);
+
+        mockMvc.perform(get("/transactions/{id}", saved.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id", is(saved.getId().intValue())))
+                .andExpect(jsonPath("$.description", is("Paycheck")))
+                .andExpect(jsonPath("$.amount", is(2000.00)))
+                .andExpect(jsonPath("$.category", is("INCOME")));
+    }
+
+    @Test
+    void getByIdMissingReturnsNotFound() throws Exception {
+        mockMvc.perform(get("/transactions/9999"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status", is(404)))
+                .andExpect(jsonPath("$.message", containsString("9999")));
+    }
+
+    // --- PUT /transactions/{id} ---------------------------------------------
+
+    @Test
+    void updateReplacesTransaction() throws Exception {
+        Transaction saved = seed("Grocery run", "-84.50", Category.FOOD);
+
+        mockMvc.perform(put("/transactions/{id}", saved.getId())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json("Weekly groceries", "-92.00", "FOOD", "2026-06-05")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id", is(saved.getId().intValue())))
+                .andExpect(jsonPath("$.description", is("Weekly groceries")))
+                .andExpect(jsonPath("$.amount", is(-92.00)))
+                .andExpect(jsonPath("$.date", is("2026-06-05")));
+
+        assertOneRow("Weekly groceries", new BigDecimal("-92.00"), Category.FOOD);
+    }
+
+    @Test
+    void updateMissingReturnsNotFound() throws Exception {
+        mockMvc.perform(put("/transactions/9999")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json("Nothing", "10.00", "OTHER", "2026-06-05")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status", is(404)))
+                .andExpect(jsonPath("$.message", containsString("9999")));
+    }
+
+    @Test
+    void updateWithInvalidBodyIsRejected() throws Exception {
+        Transaction saved = seed("Grocery run", "-84.50", Category.FOOD);
+
+        mockMvc.perform(put("/transactions/{id}", saved.getId())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json("", "10.00", "FOOD", "2026-06-05")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("description")));
     }
 
     // --- DELETE /transactions/{id} ------------------------------------------

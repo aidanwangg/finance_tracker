@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,6 +40,12 @@ public class TransactionController {
         return service.findAll(category);
     }
 
+    /** Fetch a single transaction by id. */
+    @GetMapping("/transactions/{id}")
+    public Transaction get(@PathVariable Long id) {
+        return service.findById(id);
+    }
+
     /** Create a transaction and return it with a {@code Location} header. */
     @PostMapping("/transactions")
     public ResponseEntity<Transaction> create(
@@ -49,6 +56,14 @@ public class TransactionController {
                 .buildAndExpand(created.getId())
                 .toUri();
         return ResponseEntity.created(location).body(created);
+    }
+
+    /** Replace an existing transaction. */
+    @PutMapping("/transactions/{id}")
+    public Transaction update(
+            @PathVariable Long id,
+            @Valid @RequestBody TransactionRequest request) {
+        return service.update(id, request);
     }
 
     /** Delete a transaction by id. */
