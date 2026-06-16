@@ -106,14 +106,23 @@
             font-size: 0.75rem;
             color: var(--muted);
         }
-        .delete-btn {
+        .row-btn {
             background: transparent;
             color: var(--muted);
             border: 1px solid var(--border);
             padding: 0.25rem 0.6rem;
             font-size: 0.8rem;
         }
+        .edit-btn:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
         .delete-btn:hover { background: var(--expense); border-color: var(--expense); color: #fff; }
+        .row-actions { text-align: right; white-space: nowrap; }
+        .row-actions button + button { margin-left: 0.4rem; }
+        .cancel-btn {
+            background: transparent;
+            color: var(--muted);
+            border: 1px solid var(--border);
+        }
+        .cancel-btn:hover { background: var(--card-2); }
         .empty { text-align: center; color: var(--muted); padding: 2rem; }
 
         @media (max-width: 720px) {
@@ -145,7 +154,7 @@
 
         <!-- Add transaction -->
         <section class="card">
-            <h2>Add a transaction</h2>
+            <h2 id="form-title">Add a transaction</h2>
             <form id="add-form">
                 <div class="field">
                     <label for="description">Description</label>
@@ -163,9 +172,11 @@
                     <label for="date">Date (optional)</label>
                     <input type="date" id="date">
                 </div>
-                <button type="submit">Add</button>
+                <button type="submit" id="submit-btn">Add</button>
             </form>
-            <p class="hint">Tip: enter a positive amount for income, a negative amount (e.g. -42.50) for an expense.</p>
+            <p class="hint">Tip: enter a positive amount for income, a negative amount (e.g. -42.50) for an expense.
+                <button type="button" id="cancel-edit" class="cancel-btn" hidden>Cancel edit</button>
+            </p>
             <div class="error" id="form-error"></div>
         </section>
 
@@ -196,6 +207,10 @@
     <script>
         const CATEGORIES = ["INCOME", "FOOD", "HOUSING", "TRANSPORT", "UTILITIES", "ENTERTAINMENT", "HEALTH", "OTHER"];
 
+        // Most recently loaded transactions, and the id currently being edited (null = adding).
+        let currentTxs = [];
+        let editingId = null;
+
         const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(Number(n));
 
         // Populate category dropdowns
@@ -223,6 +238,7 @@
             const url = filter ? `/transactions?category=${filter}` : "/transactions";
             const res = await fetch(url);
             const txs = await res.json();
+            currentTxs = txs;
             const body = document.getElementById("tx-body");
             const empty = document.getElementById("empty-state");
             body.innerHTML = "";
@@ -244,7 +260,10 @@
                     <td>${escapeHtml(tx.description)}</td>
                     <td><span class="badge">${tx.category}</span></td>
                     <td class="amount ${isIncome ? "income" : "expense"}">${money(tx.amount)}</td>
-                    <td style="text-align:right"><button class="delete-btn" data-id="${tx.id}">Delete</button></td>
+                    <td class="row-actions">
+                        <button class="row-btn edit-btn" data-id="${tx.id}">Edit</button>
+                        <button class="row-btn delete-btn" data-id="${tx.id}">Delete</button>
+                    </td>
                 `;
                 body.appendChild(tr);
             }
@@ -260,7 +279,30 @@
             await Promise.all([loadSummary(), loadTransactions()]);
         }
 
-        // Add transaction
+        // Load a transaction's values into the form and switch to edit mode.
+        function enterEditMode(tx) {
+            editingId = tx.id;
+            document.getElementById("description").value = tx.description;
+            document.getElementById("amount").value = tx.amount;
+            document.getElementById("category").value = tx.category;
+            document.getElementById("date").value = tx.date ?? "";
+            document.getElementById("form-title").textContent = `Edit transaction #${tx.id}`;
+            document.getElementById("submit-btn").textContent = "Save";
+            document.getElementById("cancel-edit").hidden = false;
+            document.getElementById("form-error").textContent = "";
+            document.getElementById("description").focus();
+        }
+
+        // Clear edit mode and return the form to "add" state.
+        function exitEditMode() {
+            editingId = null;
+            document.getElementById("add-form").reset();
+            document.getElementById("form-title").textContent = "Add a transaction";
+            document.getElementById("submit-btn").textContent = "Add";
+            document.getElementById("cancel-edit").hidden = true;
+        }
+
+        // Add (POST) or, when editing, replace (PUT) a transaction.
         document.getElementById("add-form").addEventListener("submit", async (e) => {
             e.preventDefault();
             const errorEl = document.getElementById("form-error");
@@ -274,31 +316,47 @@
             const date = document.getElementById("date").value;
             if (date) payload.date = date;
 
+            const editing = editingId !== null;
+            const url = editing ? `/transactions/${editingId}` : "/transactions";
+            const method = editing ? "PUT" : "POST";
+
             try {
-                const res = await fetch("/transactions", {
-                    method: "POST",
+                const res = await fetch(url, {
+                    method,
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify(payload),
                 });
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
-                    errorEl.textContent = err.message || `Failed to add transaction (HTTP ${res.status}).`;
+                    const verb = editing ? "update" : "add";
+                    errorEl.textContent = err.message || `Failed to ${verb} transaction (HTTP ${res.status}).`;
                     return;
                 }
-                e.target.reset();
+                exitEditMode();
                 await refresh();
             } catch (err) {
                 errorEl.textContent = "Network error — is the server running?";
             }
         });
 
-        // Delete (event delegation)
+        // Cancel an in-progress edit.
+        document.getElementById("cancel-edit").addEventListener("click", exitEditMode);
+
+        // Edit / Delete (event delegation)
         document.getElementById("tx-body").addEventListener("click", async (e) => {
-            if (!e.target.classList.contains("delete-btn")) return;
             const id = e.target.dataset.id;
-            if (!confirm("Delete this transaction?")) return;
-            await fetch(`/transactions/${id}`, { method: "DELETE" });
-            await refresh();
+            if (e.target.classList.contains("edit-btn")) {
+                const tx = currentTxs.find((t) => String(t.id) === id);
+                if (tx) enterEditMode(tx);
+                return;
+            }
+            if (e.target.classList.contains("delete-btn")) {
+                if (!confirm("Delete this transaction?")) return;
+                // If we were editing this row, drop out of edit mode first.
+                if (String(editingId) === id) exitEditMode();
+                await fetch(`/transactions/${id}`, { method: "DELETE" });
+                await refresh();
+            }
         });
 
         // Filter change
